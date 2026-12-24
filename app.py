@@ -7,7 +7,14 @@ from typing import Any
 import requests
 import streamlit as st
 from dotenv import load_dotenv
-from openai import APIConnectionError, APIStatusError, AuthenticationError, OpenAI, OpenAIError, RateLimitError
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    AuthenticationError,
+    OpenAI,
+    OpenAIError,
+    RateLimitError,
+)
 
 from rag import build_index, load_uploaded_files, retrieve_top_k
 from tools import TOOL_REGISTRY, TOOLS_SCHEMA
@@ -26,7 +33,109 @@ st.markdown(
     header[data-testid="stHeader"] { display: none; }
     div[data-testid="stToolbar"] { display: none; }
     footer { display: none; }
-    .block-container { padding-top: 1.5rem; }
+
+    html, body, .stApp {
+        background-color: #FFFFFF;
+        color: #0F172A;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        overflow-x: hidden;
+    }
+
+    .block-container {
+        max-width: 1080px;
+        padding-top: 1.75rem;
+        padding-bottom: 2.5rem;
+        margin: 0 auto;
+    }
+
+    section[data-testid="stSidebar"] {
+        background-color: #F1F5F9;
+        border-right: 1px solid #E2E8F0;
+    }
+
+    .studio-header {
+        border-bottom: 1px solid #E2E8F0;
+        padding-bottom: 1rem;
+        margin-bottom: 1.25rem;
+    }
+
+    .studio-title {
+        font-size: 1.75rem;
+        font-weight: 700;
+        color: #0F172A;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.25rem 0;
+    }
+
+    .studio-subtitle {
+        font-size: 0.95rem;
+        color: #475569;
+        margin: 0;
+    }
+
+    .status-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+    }
+
+    .status-card {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+    }
+
+    .status-label {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #64748B;
+        margin-bottom: 0.25rem;
+    }
+
+    .status-value {
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: #0F172A;
+        word-break: break-word;
+    }
+
+    div[data-testid="stChatMessage"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+        margin-bottom: 0.65rem;
+    }
+
+    div[data-testid="stExpander"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+    }
+
+    div[data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+    }
+
+    .stButton > button {
+        border-radius: 6px;
+        border: 1px solid #E2E8F0;
+        font-weight: 500;
+        box-shadow: none;
+    }
+
+    .stButton > button[kind="primary"] {
+        background-color: #0284C7;
+        border-color: #0284C7;
+        color: #FFFFFF;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -38,36 +147,42 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "models": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
         "env_var": "OPENAI_API_KEY",
         "type": "openai",
+        "help": "Standard OpenAI API key (sk-...).",
     },
     "Google Gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "models": ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-pro"],
         "env_var": "GEMINI_API_KEY",
         "type": "openai",
+        "help": "Free-tier key from Google AI Studio.",
     },
     "Anthropic Claude": {
         "base_url": "https://api.anthropic.com/v1/messages",
         "models": ["claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"],
         "env_var": "ANTHROPIC_API_KEY",
         "type": "anthropic",
+        "help": "Anthropic Console API key (sk-ant-...).",
     },
     "Groq": {
         "base_url": "https://api.groq.com/openai/v1",
         "models": ["llama-3.3-70b-versatile", "mixtral-8x7b-32768", "gemma2-9b-it"],
         "env_var": "GROQ_API_KEY",
         "type": "openai",
+        "help": "Fast free-tier inference key from GroqCloud.",
     },
     "Mistral": {
         "base_url": "https://api.mistral.ai/v1",
         "models": ["mistral-small-latest", "mistral-large-latest"],
         "env_var": "MISTRAL_API_KEY",
         "type": "openai",
+        "help": "Mistral La Plateforme API key.",
     },
     "DeepSeek": {
         "base_url": "https://api.deepseek.com/v1",
         "models": ["deepseek-chat", "deepseek-reasoner"],
         "env_var": "DEEPSEEK_API_KEY",
         "type": "openai",
+        "help": "DeepSeek API key.",
     },
     "OpenRouter": {
         "base_url": "https://openrouter.ai/api/v1",
@@ -78,53 +193,25 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         ],
         "env_var": "OPENROUTER_API_KEY",
         "type": "openai",
+        "help": "Single key for multiple models via OpenRouter.",
     },
 }
 
-PROMPT_TEMPLATES: dict[str, str] = {
-    "General Assistant": "You are a concise, accurate, and helpful assistant.",
-    "Code Reviewer": (
-        "You are a senior software engineer. Review code for bugs, edge cases, "
-        "readability, and maintainability. Give concrete, minimal fixes."
-    ),
-    "Research Summarizer": (
-        "You are a research analyst. Summarize technical material clearly into "
-        "key findings, methods, and limitations without inventing details."
-    ),
-    "Resume Polish": (
-        "You are a technical career advisor. Improve resume bullets for clarity, "
-        "measurable impact, and concise active phrasing."
-    ),
+PROMPT_TEMPLATES = {
+    "General Assistant": "You are a helpful, concise, and accurate AI assistant.",
+    "Code Reviewer": "You are a senior software engineer. Review code for bugs, security issues, and clarity.",
+    "Research Summarizer": "Summarize complex topics into structured bullet points with key takeaways.",
+    "Resume Polish": "Improve clarity, action verbs, and measurable impact in resume bullet points.",
 }
-
-DEFAULT_ONBOARDING_MESSAGE = """Welcome to **GenAI Capstone Studio** — a multi-provider workspace for testing prompts, grounded document retrieval, and tool-using agents.
-
-- **Chat & Prompts**: Experiment with system prompt templates and temperature across seven LLM providers.
-- **Document RAG**: Upload PDF, TXT, or Markdown files, index them in memory with FAISS, and ask grounded questions with source citations.
-- **Agent Workspace**: Run a multi-step reasoning loop where the model can invoke local tools (calculator, Wikipedia summary, JSON formatter).
-
-**Quick-Start Instructions**
-1. Choose a **Provider** and **Model** in the sidebar.
-2. Paste your **API Key** in the sidebar (or configure the matching environment variable locally).
-3. Select a **Mode** and send your first message below.
-
-**FAQ**
-- *Is my API key stored?* No. Keys stay strictly in session memory (`st.session_state`) and are never written to disk or logged.
-- *Which providers are supported for Chat vs. RAG and Agent modes?* All seven providers work in **Chat & Prompts**. **Document RAG** uses OpenAI-compatible embeddings (`text-embedding-3-small`), and **Agent Workspace** requires a provider/model that supports tool calling.
-- *Where do I get an API key?* Generate one from your chosen provider's developer console (OpenAI, Google AI Studio, Anthropic, Groq, Mistral, DeepSeek, or OpenRouter)."""
 
 
 def init_state() -> None:
-    if "histories" not in st.session_state:
-        st.session_state.histories = {
-            "Chat & Prompts": [],
-            "Document RAG": [],
-            "Agent Workspace": [],
-        }
-    if "vector_store" not in st.session_state:
-        st.session_state.vector_store = None
-    if "indexed_files" not in st.session_state:
-        st.session_state.indexed_files = []
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    if "rag_chunks" not in st.session_state:
+        st.session_state.rag_chunks = []
+    if "rag_index" not in st.session_state:
+        st.session_state.rag_index = None
 
 
 def get_openai_client(provider_name: str, api_key: str) -> OpenAI:
@@ -132,35 +219,12 @@ def get_openai_client(provider_name: str, api_key: str) -> OpenAI:
     return OpenAI(api_key=api_key, base_url=cfg["base_url"])
 
 
-def format_api_error(exc: Exception, provider_name: str) -> str:
-    if isinstance(exc, AuthenticationError):
-        return f"Authentication failed for {provider_name}. Please check your API key."
-    if isinstance(exc, RateLimitError):
-        return f"Rate limit reached for {provider_name}. Please wait a moment and try again."
-    if isinstance(exc, APIConnectionError):
-        return f"Could not connect to {provider_name}. Check your network connection."
-    if isinstance(exc, APIStatusError):
-        return f"{provider_name} API error ({exc.status_code}): {exc.message}"
-    if isinstance(exc, OpenAIError):
-        return f"{provider_name} SDK error: {exc}"
-    if isinstance(exc, requests.HTTPError) and exc.response is not None:
-        code = exc.response.status_code
-        if code in (401, 403):
-            return f"Authentication failed for {provider_name} (HTTP {code}). Please check your API key."
-        if code == 429:
-            return f"Rate limit reached for {provider_name} (HTTP 429). Please try again shortly."
-        return f"{provider_name} HTTP error ({code}): {exc.response.text[:300]}"
-    if isinstance(exc, requests.RequestException):
-        return f"Network error while contacting {provider_name}: {exc}"
-    return f"Unexpected error: {exc}"
-
-
 def call_anthropic_messages(
     api_key: str,
     model: str,
     system_prompt: str,
     messages: list[dict[str, Any]],
-    temperature: float = 0.4,
+    temperature: float,
     tools: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     headers = {
@@ -170,22 +234,43 @@ def call_anthropic_messages(
     }
     payload: dict[str, Any] = {
         "model": model,
-        "max_tokens": 2048,
+        "max_tokens": 1024,
         "temperature": temperature,
         "system": system_prompt,
         "messages": messages,
     }
     if tools:
-        payload["tools"] = tools
-
+        payload["tools"] = [
+            {
+                "name": t["function"]["name"],
+                "description": t["function"]["description"],
+                "input_schema": t["function"]["parameters"],
+            }
+            for t in tools
+        ]
     resp = requests.post(
         PROVIDERS["Anthropic Claude"]["base_url"],
         headers=headers,
         json=payload,
         timeout=60,
     )
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Anthropic API error ({resp.status_code}): {resp.text}")
     return resp.json()
+
+
+def format_api_error(exc: Exception) -> str:
+    if isinstance(exc, AuthenticationError):
+        return "Authentication failed. Please check your API key."
+    if isinstance(exc, RateLimitError):
+        return "Rate limit or quota exceeded. Try again shortly or switch providers."
+    if isinstance(exc, APIConnectionError):
+        return "Network error connecting to the provider API."
+    if isinstance(exc, APIStatusError):
+        return f"Provider returned HTTP {exc.status_code}: {exc.message}"
+    if isinstance(exc, OpenAIError):
+        return f"Provider error: {exc}"
+    return str(exc)
 
 
 def run_chat_turn(
@@ -198,7 +283,7 @@ def run_chat_turn(
 ) -> str:
     cfg = PROVIDERS[provider_name]
     if cfg["type"] == "anthropic":
-        anthropic_msgs = [
+        anth_msgs = [
             {"role": m["role"], "content": m["content"]}
             for m in history
             if m["role"] in ("user", "assistant")
@@ -207,28 +292,24 @@ def run_chat_turn(
             api_key=api_key,
             model=model,
             system_prompt=system_prompt,
-            messages=anthropic_msgs,
+            messages=anth_msgs,
             temperature=temperature,
         )
-        parts = [
-            block.get("text", "")
-            for block in data.get("content", [])
-            if block.get("type") == "text"
-        ]
-        return "\n".join(p for p in parts if p).strip() or "(Empty response)"
+        parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
+        return "\n".join(parts).strip() or "(Empty response)"
 
     client = get_openai_client(provider_name, api_key)
-    oai_msgs: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-    for m in history:
-        if m["role"] in ("user", "assistant"):
-            oai_msgs.append({"role": m["role"], "content": m["content"]})
-
+    msgs = [{"role": "system", "content": system_prompt}] + [
+        {"role": m["role"], "content": m["content"]}
+        for m in history
+        if m["role"] in ("user", "assistant")
+    ]
     response = client.chat.completions.create(
         model=model,
-        messages=oai_msgs,
+        messages=msgs,
         temperature=temperature,
     )
-    return (response.choices[0].message.content or "").strip() or "(Empty response)"
+    return response.choices[0].message.content or "(Empty response)"
 
 
 def run_agent_turn(
@@ -237,280 +318,274 @@ def run_agent_turn(
     model: str,
     user_query: str,
     max_steps: int,
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[dict[str, Any]]]:
     cfg = PROVIDERS[provider_name]
-    trace: list[str] = []
     system_prompt = (
-        "You are a careful assistant with access to local tools. "
-        "Use tools when calculation, Wikipedia lookup, or JSON note formatting helps. "
-        "Give a clear, concise final answer."
+        "You are an intelligent tool-using agent. Use available tools when helpful "
+        "to compute results, read time, or look up facts before answering clearly."
     )
+    trace: list[dict[str, Any]] = []
 
     if cfg["type"] == "anthropic":
-        anthropic_tools = [
-            {
-                "name": t["function"]["name"],
-                "description": t["function"]["description"],
-                "input_schema": t["function"]["parameters"],
-            }
-            for t in TOOLS_SCHEMA
-        ]
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_query}]
-        for step in range(1, max_steps + 1):
+        for _ in range(max_steps):
             data = call_anthropic_messages(
                 api_key=api_key,
                 model=model,
                 system_prompt=system_prompt,
                 messages=messages,
                 temperature=0.2,
-                tools=anthropic_tools,
+                tools=TOOLS_SCHEMA,
             )
             content_blocks = data.get("content", [])
             tool_uses = [b for b in content_blocks if b.get("type") == "tool_use"]
             if not tool_uses:
                 text_parts = [b.get("text", "") for b in content_blocks if b.get("type") == "text"]
-                return ("\n".join(p for p in text_parts if p).strip() or "(Empty response)", trace)
+                return "\n".join(text_parts).strip() or "(Empty response)", trace
 
             messages.append({"role": "assistant", "content": content_blocks})
             tool_results = []
             for tu in tool_uses:
-                name = tu.get("name", "")
-                args = tu.get("input", {}) or {}
-                fn = TOOL_REGISTRY.get(name)
-                if fn is None:
-                    result = f"Unknown tool: {name}"
-                else:
-                    try:
-                        result = str(fn(**args))
-                    except Exception as tool_exc:
-                        result = f"Tool error: {tool_exc}"
-                trace.append(f"Step {step}: {name}({json.dumps(args)}) -> {result[:200]}")
+                fn_name = tu["name"]
+                fn_args = tu.get("input", {})
+                fn = TOOL_REGISTRY.get(fn_name)
+                result = fn(**fn_args) if fn else f"Unknown tool: {fn_name}"
+                trace.append({"tool": fn_name, "args": fn_args, "result": result})
                 tool_results.append(
                     {
                         "type": "tool_result",
                         "tool_use_id": tu["id"],
-                        "content": result,
+                        "content": str(result),
                     }
                 )
             messages.append({"role": "user", "content": tool_results})
-
-        return ("Reached max steps without a final answer.", trace)
+        return "Reached max agent steps before completing.", trace
 
     client = get_openai_client(provider_name, api_key)
-    messages_oai: list[dict[str, Any]] = [
+    messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_query},
     ]
-
-    for step in range(1, max_steps + 1):
+    for _ in range(max_steps):
         response = client.chat.completions.create(
             model=model,
-            messages=messages_oai,
+            messages=messages,
             tools=TOOLS_SCHEMA,
             temperature=0.2,
         )
         msg = response.choices[0].message
         if not msg.tool_calls:
-            return ((msg.content or "").strip() or "(Empty response)", trace)
+            return msg.content or "(Empty response)", trace
 
-        messages_oai.append(msg.model_dump(exclude_none=True))
+        messages.append(msg.model_dump(exclude_none=True))
         for tc in msg.tool_calls:
-            name = tc.function.name
+            fn_name = tc.function.name
             try:
-                args = json.loads(tc.function.arguments or "{}")
+                fn_args = json.loads(tc.function.arguments or "{}")
             except json.JSONDecodeError:
-                args = {}
-            fn = TOOL_REGISTRY.get(name)
-            if fn is None:
-                result = f"Unknown tool: {name}"
-            else:
-                try:
-                    result = str(fn(**args))
-                except Exception as tool_exc:
-                    result = f"Tool error: {tool_exc}"
-            trace.append(f"Step {step}: {name}({json.dumps(args)}) -> {result[:200]}")
-            messages_oai.append(
+                fn_args = {}
+            fn = TOOL_REGISTRY.get(fn_name)
+            result = fn(**fn_args) if fn else f"Unknown tool: {fn_name}"
+            trace.append({"tool": fn_name, "args": fn_args, "result": result})
+            messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": tc.id,
-                    "content": result,
+                    "content": str(result),
                 }
             )
-
-    return ("Reached max steps without a final answer.", trace)
+    return "Reached max agent steps before completing.", trace
 
 
 init_state()
 
-st.title("GenAI Capstone Studio")
-
 with st.sidebar:
-    st.subheader("Model & Key")
+    st.subheader("Provider & Model")
     provider_name = st.selectbox("Provider", list(PROVIDERS.keys()))
     provider_cfg = PROVIDERS[provider_name]
     model_name = st.selectbox("Model", provider_cfg["models"])
 
-    api_key_input = st.text_input(
-        "API Key",
+    env_key = os.getenv(provider_cfg["env_var"], "")
+    api_key = st.text_input(
+        f"{provider_name} API Key",
+        value=env_key,
         type="password",
-        placeholder="Paste your provider API key",
+        help=provider_cfg["help"],
     )
-    api_key = (api_key_input or os.getenv(provider_cfg["env_var"], "")).strip()
-
-    if api_key:
-        st.caption(f"Using session key for {provider_name}.")
-    else:
-        st.caption(f"No key entered. Paste a {provider_name} key above to run requests.")
 
     st.divider()
+    st.subheader("Workspace Mode")
     mode = st.radio(
-        "Mode",
-        ["Chat & Prompts", "Document RAG", "Agent Workspace"],
+        "Select Mode",
+        ["Chat", "Document RAG", "Agent Workspace"],
+        label_visibility="collapsed",
     )
 
-    if mode == "Chat & Prompts":
+    st.divider()
+    if mode == "Chat":
         template_name = st.selectbox("Prompt Template", list(PROMPT_TEMPLATES.keys()))
-        temperature = st.slider("Temperature", min_value=0.0, max_value=1.5, value=0.4, step=0.1)
+        system_prompt = st.text_area(
+            "System Prompt",
+            value=PROMPT_TEMPLATES[template_name],
+            height=90,
+        )
+        temperature = st.slider("Temperature", 0.0, 1.0, 0.3, 0.1)
     elif mode == "Document RAG":
         uploaded_files = st.file_uploader(
-            "Upload PDF, TXT, or Markdown",
+            "Upload Documents (PDF, TXT, MD)",
             type=["pdf", "txt", "md"],
             accept_multiple_files=True,
         )
-        top_k = st.slider("Top-K", min_value=1, max_value=8, value=4, step=1)
-        if st.button("Index documents", use_container_width=True):
+        top_k = st.slider("Top-K Chunks", 1, 8, 4)
+        if st.button("Build Document Index", use_container_width=True, type="primary"):
             if not uploaded_files:
-                st.warning("Upload at least one file before indexing.")
-            elif not api_key:
-                st.warning(f"Paste your {provider_name} API key above before indexing.")
-            elif provider_cfg["type"] == "anthropic":
-                st.warning("Document RAG indexing requires an OpenAI-compatible embeddings provider.")
+                st.warning("Upload at least one PDF, TXT, or MD file first.")
             else:
-                try:
-                    with st.spinner("Indexing documents..."):
-                        chunks = load_uploaded_files(uploaded_files)
-                        if not chunks:
-                            st.warning("No readable text found in the uploaded files.")
-                        else:
-                            emb_client = get_openai_client(provider_name, api_key)
-                            st.session_state.vector_store = build_index(emb_client, chunks)
-                            st.session_state.indexed_files = [f.name for f in uploaded_files]
-                            st.success(f"Indexed {len(chunks)} chunks from {len(uploaded_files)} file(s).")
-                except Exception as exc:
-                    st.error(format_api_error(exc, provider_name))
-
-        if st.session_state.indexed_files:
-            st.caption("Indexed: " + ", ".join(st.session_state.indexed_files))
+                with st.spinner("Indexing documents..."):
+                    chunks = load_uploaded_files(uploaded_files)
+                    index = build_index(chunks)
+                    st.session_state.rag_chunks = chunks
+                    st.session_state.rag_index = index
+                st.success(f"Indexed {len(chunks)} chunks.")
     else:
-        max_steps = st.slider("Max steps", min_value=1, max_value=8, value=4, step=1)
+        max_steps = st.slider("Max Agent Steps", 1, 8, 4)
+        with st.expander("Available Tools", expanded=False):
+            for t in TOOLS_SCHEMA:
+                st.markdown(f"**{t['function']['name']}**: {t['function']['description']}")
 
     st.divider()
-    if st.button("Clear", use_container_width=True):
-        st.session_state.histories[mode] = []
+    if st.button("Clear Conversation", use_container_width=True):
+        st.session_state.messages = []
         st.rerun()
 
+st.markdown(
+    """
+    <div class="studio-header">
+        <h1 class="studio-title">GenAI Capstone Studio</h1>
+        <p class="studio-subtitle">Multi-provider AI workspace for chat, document RAG, and tool-using agents.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-history: list[dict[str, Any]] = st.session_state.histories[mode]
+st.markdown(
+    f"""
+    <div class="status-grid">
+        <div class="status-card">
+            <div class="status-label">Provider</div>
+            <div class="status-value">{provider_name}</div>
+        </div>
+        <div class="status-card">
+            <div class="status-label">Model</div>
+            <div class="status-value">{model_name}</div>
+        </div>
+        <div class="status-card">
+            <div class="status-label">Mode</div>
+            <div class="status-value">{mode}</div>
+        </div>
+        <div class="status-card">
+            <div class="status-label">Indexed Chunks</div>
+            <div class="status-value">{len(st.session_state.rag_chunks)}</div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-if not history:
-    with st.chat_message("assistant"):
-        st.markdown(DEFAULT_ONBOARDING_MESSAGE)
-else:
-    for msg in history:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-            if msg.get("details"):
-                with st.expander("Details"):
-                    for line in msg["details"]:
-                        st.markdown(f"- {line}")
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+        if msg.get("sources"):
+            with st.expander("Retrieved Sources", expanded=False):
+                for idx, src in enumerate(msg["sources"], start=1):
+                    st.markdown(f"**Source {idx} ({src['source']}):** {src['text']}")
+        if msg.get("trace"):
+            with st.expander("Tool Execution Trace", expanded=False):
+                for step in msg["trace"]:
+                    st.markdown(f"**{step['tool']}**(`{step['args']}`) -> `{step['result']}`")
 
-prompt = st.chat_input(f"Message {mode}...")
-
+prompt = st.chat_input(f"Ask in {mode} mode...")
 if prompt:
     if not api_key:
-        st.warning(f"Please paste your {provider_name} API key in the sidebar to send a message.")
-    else:
-        history.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
+        st.error(f"Please enter your {provider_name} API key in the sidebar.")
+        st.stop()
 
-        with st.chat_message("assistant"):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Generating response..."):
             try:
-                if mode == "Chat & Prompts":
-                    with st.spinner("Generating response..."):
-                        reply = run_chat_turn(
-                            provider_name=provider_name,
-                            api_key=api_key,
-                            model=model_name,
-                            system_prompt=PROMPT_TEMPLATES[template_name],
-                            history=history,
-                            temperature=temperature,
-                        )
+                if mode == "Chat":
+                    reply = run_chat_turn(
+                        provider_name=provider_name,
+                        api_key=api_key,
+                        model=model_name,
+                        system_prompt=system_prompt,
+                        history=st.session_state.messages,
+                        temperature=temperature,
+                    )
                     st.markdown(reply)
-                    history.append({"role": "assistant", "content": reply})
+                    st.session_state.messages.append({"role": "assistant", "content": reply})
 
                 elif mode == "Document RAG":
-                    if st.session_state.vector_store is None:
-                        warn_msg = "No documents indexed yet. Upload files and click Index documents in the sidebar."
-                        st.warning(warn_msg)
-                        history.append({"role": "assistant", "content": warn_msg})
-                    elif provider_cfg["type"] == "anthropic":
-                        warn_msg = "Document RAG retrieval requires an OpenAI-compatible embeddings provider."
-                        st.warning(warn_msg)
-                        history.append({"role": "assistant", "content": warn_msg})
-                    else:
-                        with st.spinner("Retrieving context and answering..."):
-                            emb_client = get_openai_client(provider_name, api_key)
-                            hits = retrieve_top_k(emb_client, st.session_state.vector_store, prompt, top_k=top_k)
-                            context_blocks = [
-                                f"[{chunk.source} | chunk {chunk.chunk_id} | score {score:.3f}]\n{chunk.text}"
-                                for chunk, score in hits
-                            ]
-                            rag_system = (
-                                "Answer the question using only the provided document excerpts. "
-                                "Cite source filenames when relevant. If the answer is not in the excerpts, say so."
-                            )
-                            augmented_prompt = (
-                                "Context excerpts:\n\n"
-                                + "\n\n---\n\n".join(context_blocks)
-                                + f"\n\nQuestion: {prompt}"
-                            )
-                            reply = run_chat_turn(
-                                provider_name=provider_name,
-                                api_key=api_key,
-                                model=model_name,
-                                system_prompt=rag_system,
-                                history=[{"role": "user", "content": augmented_prompt}],
-                                temperature=0.2,
-                            )
-                        citations = [
-                            f"{chunk.source} (chunk {chunk.chunk_id}, score {score:.3f})"
-                            for chunk, score in hits
-                        ]
-                        st.markdown(reply)
-                        if citations:
-                            with st.expander("Sources"):
-                                for c in citations:
-                                    st.markdown(f"- {c}")
-                        history.append({"role": "assistant", "content": reply, "details": citations})
+                    if st.session_state.rag_index is None or not st.session_state.rag_chunks:
+                        st.warning("Please upload documents and build the index in the sidebar first.")
+                        st.stop()
+
+                    retrieved = retrieve_top_k(
+                        query=prompt,
+                        chunks=st.session_state.rag_chunks,
+                        index=st.session_state.rag_index,
+                        k=top_k,
+                    )
+                    context_block = "\n\n".join(
+                        f"[{r['source']}] {r['text']}" for r in retrieved
+                    )
+                    rag_system = (
+                        "Answer the user question using ONLY the provided document context. "
+                        "If the answer is not in the context, state that clearly."
+                    )
+                    rag_history = [
+                        {
+                            "role": "user",
+                            "content": f"Context:\n{context_block}\n\nQuestion: {prompt}",
+                        }
+                    ]
+                    reply = run_chat_turn(
+                        provider_name=provider_name,
+                        api_key=api_key,
+                        model=model_name,
+                        system_prompt=rag_system,
+                        history=rag_history,
+                        temperature=0.2,
+                    )
+                    st.markdown(reply)
+                    with st.expander("Retrieved Sources", expanded=False):
+                        for idx, src in enumerate(retrieved, start=1):
+                            st.markdown(f"**Source {idx} ({src['source']}):** {src['text']}")
+                    st.session_state.messages.append(
+                        {"role": "assistant", "content": reply, "sources": retrieved}
+                    )
 
                 else:
-                    with st.spinner("Running agent..."):
-                        reply, trace = run_agent_turn(
-                            provider_name=provider_name,
-                            api_key=api_key,
-                            model=model_name,
-                            user_query=prompt,
-                            max_steps=max_steps,
-                        )
+                    reply, trace = run_agent_turn(
+                        provider_name=provider_name,
+                        api_key=api_key,
+                        model=model_name,
+                        user_query=prompt,
+                        max_steps=max_steps,
+                    )
                     st.markdown(reply)
                     if trace:
-                        with st.expander("Tool trace"):
-                            for item in trace:
-                                st.markdown(f"- {item}")
-                    history.append({"role": "assistant", "content": reply, "details": trace})
-
+                        with st.expander("Tool Execution Trace", expanded=False):
+                            for step in trace:
+                                st.markdown(
+                                    f"**{step['tool']}**(`{step['args']}`) -> `{step['result']}`"
+                                )
+                    st.session_state.messages.append(
+                        {"role": "assistant", "content": reply, "trace": trace}
+                    )
             except Exception as exc:
-                err_msg = format_api_error(exc, provider_name)
-                st.error(err_msg)
-                history.append({"role": "assistant", "content": err_msg})
+                st.error(format_api_error(exc))
